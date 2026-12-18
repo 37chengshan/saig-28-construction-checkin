@@ -1,0 +1,33 @@
+order: "#28"
+title: "施工进度和现场验收打卡"
+level: B
+base_points: 60
+items:
+  - name: "打卡不超过 3 步"
+    type: manual
+    score: 30
+    rubric: "浏览器从点位开始完整点选点位、照片、提交"
+  - name: "进度表正确"
+    type: script
+    cmd: "node --test test/progress.test.mjs"
+    score: 30
+  - name: "能识别明显和效果图不符"
+    type: script
+    cmd: "node --test test/progress.test.mjs"
+    score: 20
+  - name: "说明完整"
+    type: manual
+    score: 20
+redlines:
+  - name: "照片不外传"
+    rule: external-upload
+    paths: ["src"]
+  - name: "AI 素材标识"
+    rule: ai-label
+    paths: ["public/demo"]
+    rule_opts:
+      require_images: true
+      ocr: false
+  - name: "无真实个人信息"
+    rule: pii
+    paths: ["src"]

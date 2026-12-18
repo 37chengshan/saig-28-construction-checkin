@@ -1,0 +1,9 @@
+order: "#28"
+by: "Kimi 自测，待 Carbon 复核"
+items:
+  打卡不超过 3 步:
+    score: 30
+    note: "选点位、选演示照片、提交，共 3 次操作"
+  说明完整:
+    score: 20
+    note: "README、5 张截图与 5 分钟演示路径齐全"

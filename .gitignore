@@ -1,0 +1,7 @@
+node_modules/
+dist/
+/data/
+public/generated/
+public/uploads/
+.env
+.DS_Store

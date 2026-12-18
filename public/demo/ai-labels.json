@@ -1,0 +1,6 @@
+{
+  "images": {
+    "matching.png": {"explicit": "AI生成", "implicit": {"tool": "original-svg-generator", "aigc": true}},
+    "missing-backdrop.png": {"explicit": "AI生成", "implicit": {"tool": "original-svg-generator", "aigc": true}}
+  }
+}

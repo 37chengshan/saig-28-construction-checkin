@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" data-aigc="generated-by-AI" width="960" height="720" viewBox="0 0 960 720"><rect width="960" height="720" fill="#ddd9d0"/><rect y="510" width="960" height="210" fill="#b6b0a4"/><rect x="70" y="70" width="820" height="440" rx="4" fill="#eeeae1" stroke="#7d8077" stroke-width="6"/>
+  
+  
+  
+  
+  
+  <path d="M160 110H800M300 110V210M660 110V210" stroke="#3b4440" stroke-width="14"/><circle cx="300" cy="250" r="65" fill="#57645d"/><circle cx="660" cy="250" r="65" fill="#57645d"/><path d="M250 300L200 460M710 300L760 460" stroke="#edce86" stroke-width="70" opacity=".45"/>
+  
+  
+  <text x="930" y="690" font-family="Noto Sans CJK SC,PingFang SC,sans-serif" font-size="20" fill="#4d504b" text-anchor="end">AI生成</text></svg>

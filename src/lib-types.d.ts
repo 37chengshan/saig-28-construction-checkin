@@ -18,11 +18,24 @@ declare module '*.mjs' {
     score?: number
     changedRatio?: number
     missingChecks?: string[]
+    watermarkTime?: string
     createdAt: string
     note?: string
     photo?: string
     diffOverlay?: string
     scope?: string
+  }
+
+  export interface RectifyNotification {
+    id: string
+    siteId: string
+    siteName: string
+    worker: string
+    kind: 'urge_pending' | 'anomaly_rectify' | 'missing_supplement'
+    status: 'sent' | 'resolved'
+    message: string
+    createdAt: string
+    resolvedAt?: string
   }
 
   export function latestBySite(records: CheckRecord[]): Map<string, CheckRecord>
@@ -33,5 +46,10 @@ declare module '*.mjs' {
   export function progressCsv(
     sites: Array<{ id: string; name: string; zone: string; worker: string }>,
     records: CheckRecord[]
+  ): string
+  export function acceptanceLedgerCsv(
+    sites: Array<{ id: string; name: string; zone: string; worker: string; due?: string; checks?: string[] }>,
+    records: CheckRecord[],
+    notifications?: RectifyNotification[]
   ): string
 }

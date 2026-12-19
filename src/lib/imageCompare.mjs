@@ -1,3 +1,8 @@
+const CHANGE_THRESHOLD = 42
+const HISTOGRAM_BINS = 16
+const BIN_WIDTH = 256 / HISTOGRAM_BINS
+
+/** Compare equally sized RGBA samples. Alpha does not affect the score. */
 export function compareSamples(reference, actual) {
   if (reference.length !== actual.length || reference.length % 4 !== 0 || reference.length === 0) {
     throw new Error('图像采样尺寸不一致')
@@ -5,8 +10,8 @@ export function compareSamples(reference, actual) {
   let rgbDistance = 0
   let grayDistance = 0
   let changed = 0
-  const histogramA = new Array(16).fill(0)
-  const histogramB = new Array(16).fill(0)
+  const histogramA = new Array(HISTOGRAM_BINS).fill(0)
+  const histogramB = new Array(HISTOGRAM_BINS).fill(0)
   for (let i = 0; i < reference.length; i += 4) {
     const r = Math.abs(reference[i] - actual[i])
     const g = Math.abs(reference[i + 1] - actual[i + 1])
@@ -16,9 +21,9 @@ export function compareSamples(reference, actual) {
     const grayA = reference[i] * 0.2126 + reference[i + 1] * 0.7152 + reference[i + 2] * 0.0722
     const grayB = actual[i] * 0.2126 + actual[i + 1] * 0.7152 + actual[i + 2] * 0.0722
     grayDistance += Math.abs(grayA - grayB)
-    if (delta > 42) changed++
-    histogramA[Math.min(15, Math.floor(grayA / 16))]++
-    histogramB[Math.min(15, Math.floor(grayB / 16))]++
+    if (delta > CHANGE_THRESHOLD) changed++
+    histogramA[Math.min(HISTOGRAM_BINS - 1, Math.floor(grayA / BIN_WIDTH))]++
+    histogramB[Math.min(HISTOGRAM_BINS - 1, Math.floor(grayB / BIN_WIDTH))]++
   }
   const pixels = reference.length / 4
   const meanDifference = rgbDistance / pixels / 255
@@ -27,13 +32,14 @@ export function compareSamples(reference, actual) {
   const histogramDifference =
     histogramA.reduce((sum, value, index) => sum + Math.abs(value / pixels - histogramB[index] / pixels), 0) / 2
   const score = Math.max(0, Math.min(100, Math.round(100 * (1 - meanDifference * 1.8 - histogramDifference * 0.35))))
-  const status =
-    meanDifference >= 0.12 || changedRatio >= 0.35
-      ? 'mismatch'
-      : meanDifference >= 0.09 || changedRatio >= 0.18 || histogramDifference >= 0.18
-        ? 'review'
-        : 'match'
+  const status = classifyDifference(meanDifference, changedRatio, histogramDifference)
   return { score, status, meanDifference, luminanceDifference, changedRatio, histogramDifference }
+}
+
+function classifyDifference(mean, changed, histogram) {
+  if (mean >= 0.12 || changed >= 0.35) return 'mismatch'
+  if (mean >= 0.09 || changed >= 0.18 || histogram >= 0.18) return 'review'
+  return 'match'
 }
 
 export async function sampleImage(source, size = 64) {
@@ -76,7 +82,7 @@ export async function buildDiffOverlay(referenceSource, actualSource, width = 32
 
   for (let i = 0; i < dA.length; i += 4) {
     const delta = (Math.abs(dA[i] - dB[i]) + Math.abs(dA[i + 1] - dB[i + 1]) + Math.abs(dA[i + 2] - dB[i + 2])) / 3
-    if (delta > 42) {
+    if (delta > CHANGE_THRESHOLD) {
       dB[i] = Math.min(255, Math.round(dB[i] * 0.45 + 220 * 0.55))
       dB[i + 1] = Math.round(dB[i + 1] * 0.35)
       dB[i + 2] = Math.round(dB[i + 2] * 0.35)
@@ -89,11 +95,11 @@ export async function buildDiffOverlay(referenceSource, actualSource, width = 32
 export async function compareImages(referenceSource, actualSource) {
   const [reference, actual] = await Promise.all([sampleImage(referenceSource), sampleImage(actualSource)])
   const metrics = compareSamples(reference, actual)
-  let diffOverlay = ''
   try {
-    diffOverlay = await buildDiffOverlay(referenceSource, actualSource)
+    const diffOverlay = await buildDiffOverlay(referenceSource, actualSource)
+    return { ...metrics, diffOverlay }
   } catch {
-    diffOverlay = ''
+    // The preview is optional. Preserve the completed comparison if canvas export fails.
+    return { ...metrics, diffOverlay: '' }
   }
-  return { ...metrics, diffOverlay }
 }

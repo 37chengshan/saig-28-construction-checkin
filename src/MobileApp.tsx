@@ -14,10 +14,48 @@ import {
   TriangleAlert,
 } from 'kubai-icons-react'
 import type { Site, SiteStatus } from './data/sites'
+import { DEMO_MANUAL_EMPTY_KEY, buildFallbackPresetRecords, ensurePresetDemoCheckins } from './AdminApp'
 import { compareImages, type CompareResult } from './lib/imageCompare.mjs'
-import { latestBySite, summarize, type CheckRecord } from './lib/progress.mjs'
+import { latestBySite, summarize, type CheckRecord, type RectifyNotification } from './lib/progress.mjs'
+import { useTheme } from './theme'
 
 type MobileStep = 'list' | 'photo' | 'confirm' | 'done'
+
+function formatNowWatermark(d = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
+
+function stampWatermarkOnCanvas(canvas: HTMLCanvasElement, site: Site, tsText: string): string {
+  const ctx = canvas.getContext('2d')!
+  const w = canvas.width
+  const h = canvas.height
+  const barH = Math.max(38, Math.round(h * 0.085))
+  const fs = Math.max(12, Math.round(barH * 0.34))
+
+  ctx.save()
+  const grad = ctx.createLinearGradient(0, h - barH * 1.4, 0, h)
+  grad.addColorStop(0, 'rgba(15, 23, 42, 0)')
+  grad.addColorStop(0.35, 'rgba(15, 23, 42, 0.68)')
+  grad.addColorStop(1, 'rgba(15, 23, 42, 0.86)')
+  ctx.fillStyle = grad
+  ctx.fillRect(0, h - barH * 1.4, w, barH * 1.4)
+
+  ctx.fillStyle = '#00a58b'
+  ctx.fillRect(12, h - barH + 7, 3.5, barH - 14)
+
+  ctx.fillStyle = '#ffffff'
+  ctx.font = `600 ${fs}px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif`
+  ctx.textBaseline = 'top'
+  ctx.fillText(`${tsText}  ·  ${site.id} ${site.name}`, 22, h - barH + 6)
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.84)'
+  ctx.font = `500 ${Math.max(10, Math.round(fs * 0.82))}px -apple-system, "PingFang SC", sans-serif`
+  ctx.fillText(`区域：${site.zone}  ·  责任人：${site.worker}  ·  现场施工记录`, 22, h - barH + 9 + fs)
+  ctx.restore()
+
+  return canvas.toDataURL('image/jpeg', 0.86)
+}
 
 export function MobileApp({
   sites,
@@ -31,22 +69,51 @@ export function MobileApp({
   records: CheckRecord[]
   initialSiteId: string | null
   onClearInitial: () => void
-  onSubmitted: (nextRecords: CheckRecord[]) => void
+  onSubmitted: (nextRecords: CheckRecord[], nextNotifs?: RectifyNotification[]) => void
   onOpenAdmin: () => void
 }) {
   const [step, setStep] = useState<MobileStep>('list')
+  const [theme, toggleTheme] = useTheme()
   const [filter, setFilter] = useState<'all' | SiteStatus>('all')
   const [activeSiteId, setActiveSiteId] = useState<string | null>(initialSiteId)
   const [photoDataUrl, setPhotoDataUrl] = useState('')
+  const [watermarkTime, setWatermarkTime] = useState('')
   const [compare, setCompare] = useState<CompareResult | null>(null)
   const [checkedItems, setCheckedItems] = useState<string[]>([])
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [autoRectifiedMsg, setAutoRectifiedMsg] = useState('')
   const fileRef = useRef<HTMLInputElement | null>(null)
 
-  const latest = useMemo(() => latestBySite(records), [records])
-  const summary = useMemo(() => summarize(sites, records), [sites, records])
+  const rawDoneCount = useMemo(() => summarize(sites, records).done, [sites, records])
+  const manualEmpty = useMemo(() => {
+    try {
+      return localStorage.getItem(DEMO_MANUAL_EMPTY_KEY) === '1'
+    } catch {
+      return false
+    }
+  }, [records.length])
+
+  const effectiveRecords = useMemo(() => {
+    if (manualEmpty || rawDoneCount >= 3 || sites.length === 0) return records
+    return [...records, ...buildFallbackPresetRecords(sites, records)]
+  }, [records, sites, manualEmpty, rawDoneCount])
+
+  useEffect(() => {
+    if (manualEmpty || sites.length === 0 || rawDoneCount >= 3) return
+    let cancelled = false
+    void ensurePresetDemoCheckins(sites, records).then((res) => {
+      if (cancelled || !res) return
+      onSubmitted(res.records, res.notifications)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [manualEmpty, sites, rawDoneCount, records, onSubmitted])
+
+  const latest = useMemo(() => latestBySite(effectiveRecords), [effectiveRecords])
+  const summary = useMemo(() => summarize(sites, effectiveRecords), [sites, effectiveRecords])
   const activeSite = useMemo(
     () => (activeSiteId ? sites.find((s) => s.id === activeSiteId) || null : null),
     [sites, activeSiteId]
@@ -59,9 +126,11 @@ export function MobileApp({
         setActiveSiteId(hit.id)
         setCheckedItems([...hit.checks])
         setPhotoDataUrl('')
+        setWatermarkTime('')
         setCompare(null)
         setNote('')
         setError('')
+        setAutoRectifiedMsg('')
         setStep('photo')
       }
       onClearInitial()
@@ -73,18 +142,20 @@ export function MobileApp({
     return sites.filter((s) => (latest.get(s.id)?.status || 'pending') === filter)
   }, [sites, latest, filter])
 
-  // Step 1: Select site -> Step 2 (photo)
+  // 第 1 步：选工序/点位 -> 进入第 2 步
   const handlePickSite = (site: Site) => {
     setActiveSiteId(site.id)
     setCheckedItems([...site.checks])
     setPhotoDataUrl('')
+    setWatermarkTime('')
     setCompare(null)
     setNote('')
     setError('')
+    setAutoRectifiedMsg('')
     setStep('photo')
   }
 
-  // Step 2: Upload/Capture photo -> Auto real pixel+histogram comparison -> Step 3 (confirm)
+  // 第 2 步：拍照/选照片 -> 原图真实比对 + 自动加盖施工时间水印 -> 进入第 3 步
   const handlePhotoSelect = async (file: File | undefined) => {
     if (!file || !activeSite) return
     setBusy(true)
@@ -99,9 +170,17 @@ export function MobileApp({
       canvas.width = Math.round(img.width * scale)
       canvas.height = Math.round(img.height * scale)
       canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height)
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.84)
-      const result = await compareImages(activeSite.reference, dataUrl)
-      setPhotoDataUrl(dataUrl)
+
+      // 先对无水印原图做客观像素与直方图比对
+      const cleanDataUrl = canvas.toDataURL('image/jpeg', 0.85)
+      const result = await compareImages(activeSite.reference, cleanDataUrl)
+
+      // 随即自动打上施工时间、点位工序与责任人防伪水印
+      const tsText = formatNowWatermark()
+      const watermarkedUrl = stampWatermarkOnCanvas(canvas, activeSite, tsText)
+
+      setWatermarkTime(tsText)
+      setPhotoDataUrl(watermarkedUrl)
       setCompare(result)
       setStep('confirm')
     } catch {
@@ -116,7 +195,7 @@ export function MobileApp({
     setCheckedItems((prev) => (prev.includes(item) ? prev.filter((x) => x !== item) : [...prev, item]))
   }
 
-  // Step 3: Submit check-in -> Persist to backend & sync admin immediately
+  // 第 3 步：提交打卡 -> 落盘后台并在异常时自动触发整改联动通知
   const handleSubmit = async () => {
     if (!activeSite || !compare || busy) return
     setBusy(true)
@@ -139,14 +218,26 @@ export function MobileApp({
           score: compare.score,
           changedRatio: compare.changedRatio,
           missingChecks,
-          note: note.trim() || (finalStatus === 'done' ? '现场与效果图一致' : finalStatus === 'mismatch' ? '图像比对发现明显不符' : `缺项：${missingChecks.join('、') || '需复核'}`),
+          watermarkTime,
+          note:
+            note.trim() ||
+            (finalStatus === 'done'
+              ? '现场与效果图一致'
+              : finalStatus === 'mismatch'
+                ? '图像比对发现明显不符'
+                : `缺项：${missingChecks.join('、') || '需复核'}`),
           photo: photoDataUrl,
           diffOverlay: compare.diffOverlay || '',
         }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || '提交失败')
-      onSubmitted(data.records)
+      onSubmitted(data.records, data.notifications)
+      setAutoRectifiedMsg(
+        finalStatus === 'done'
+          ? ''
+          : `已自动向 ${activeSite.worker} 及项目负责人派发异常整改联动通知`
+      )
       setStep('done')
     } catch (err) {
       setError((err as Error).message || '提交失败')
@@ -173,23 +264,39 @@ export function MobileApp({
           <div className="mob-title">
             <b>{step === 'list' ? '现场验收打卡' : `${activeSite?.id} · ${activeSite?.name}`}</b>
             <small>
-              <ShieldCheck size={11} className="ico-ok" /> 仅项目内部
+              <ShieldCheck size={11} className="ico-ok" /> 施工验收 · 时间水印
             </small>
           </div>
+          <button
+            type="button"
+            className="ghost-btn compact theme-toggle-btn"
+            aria-label={theme === 'dark' ? '切换浅色主题' : '切换深色主题'}
+            title={theme === 'dark' ? '切换浅色主题' : '切换深色主题'}
+            onClick={toggleTheme}
+          >
+            {theme === 'dark' ? (
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+              </svg>
+            ) : (
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+              </svg>
+            )}
+          </button>
           <button type="button" className="ghost-btn compact" onClick={onOpenAdmin}>
             <Grid size={13} />
             <span>看板</span>
           </button>
         </header>
 
-        {/* Step Indicator (≤3 Steps) */}
-        {step !== 'list' && (
-          <div className="mob-steps">
-            <span className="mob-step done">1 选点位</span>
-            <span className={`mob-step ${step === 'photo' ? 'active' : 'done'}`}>2 拍实景</span>
-            <span className={`mob-step ${step === 'confirm' ? 'active' : step === 'done' ? 'done' : ''}`}>3 确认提交</span>
-          </div>
-        )}
+        {/* 严格 ≤ 3 步指示条 */}
+        <div className="mob-steps" aria-label="三步打卡进度">
+          <span className={`mob-step ${step === 'list' ? 'active' : 'done'}`}>1 选工序</span>
+          <span className={`mob-step ${step === 'photo' ? 'active' : step === 'confirm' || step === 'done' ? 'done' : ''}`}>2 拍照片打水印</span>
+          <span className={`mob-step ${step === 'confirm' ? 'active' : step === 'done' ? 'done' : ''}`}>3 提交验收</span>
+        </div>
 
         <div className="mob-body">
           {step === 'list' && (
@@ -243,7 +350,7 @@ export function MobileApp({
                             </span>
                           </div>
                           <small>
-                            {site.zone} · {site.worker}
+                            {site.zone} · {site.worker} · 节点 {site.due}
                           </small>
                         </div>
                         <button type="button" className="stamp compact" onClick={() => handlePickSite(site)}>
@@ -257,17 +364,17 @@ export function MobileApp({
               ) : (
                 <div className="table-empty">
                   <Clipboard size={20} className="ico-muted" />
-                  <b>暂无点位</b>
-                  <button type="button" className="stamp" onClick={onOpenAdmin}>
-                    去后台新建点位
+                  <b>当前筛选无工序</b>
+                  <button type="button" className="stamp" onClick={() => setFilter('all')}>
+                    查看全部工序
                   </button>
                 </div>
               )}
 
               {sites.length > 0 && (
-                <a className="ghost-btn full" href="/api/export.csv" download="site-checkin-progress.csv">
+                <a className="ghost-btn full" href="/api/ledger.csv" download="site-acceptance-ledger.csv">
                   <Download size={13} />
-                  <span>导出进度表 CSV</span>
+                  <span>导出施工验收台账 CSV</span>
                 </a>
               )}
             </>
@@ -276,7 +383,7 @@ export function MobileApp({
           {step === 'photo' && activeSite && (
             <div className="mob-step-card">
               <div className="ref-preview-box">
-                <span className="ref-tag">点位效果图</span>
+                <span className="ref-tag">点位目标效果图</span>
                 <img src={activeSite.reference} alt={activeSite.name} />
               </div>
               <div className="check-tags">
@@ -305,8 +412,24 @@ export function MobileApp({
                 onClick={() => fileRef.current?.click()}
               >
                 <Camera size={16} />
-                <span>{busy ? '正在比对图像…' : '拍照 / 选图上传'}</span>
+                <span>{busy ? '正在比对并加盖时间水印…' : '拍照 / 选图（自动打时间水印）'}</span>
                 <ArrowRight size={14} />
+              </button>
+              <button
+                type="button"
+                className="ghost-btn full"
+                disabled={busy}
+                onClick={async () => {
+                  try {
+                    const r = await fetch('/demo/matching.png')
+                    const blob = await r.blob()
+                    await handlePhotoSelect(new File([blob], 'sample-site-photo.png', { type: blob.type || 'image/png' }))
+                  } catch {
+                    setError('加载示例实拍图失败')
+                  }
+                }}
+              >
+                <span>载入示例现场照片（一键体验加水印比对）</span>
               </button>
               {error && (
                 <div className="inline-err" role="alert">
@@ -321,8 +444,8 @@ export function MobileApp({
             <div className="mob-step-card">
               <div className="mob-compare-pair">
                 <figure>
-                  <figcaption>效果图</figcaption>
-                  <img src={activeSite.reference} alt="效果图" />
+                  <figcaption>带时间水印实拍</figcaption>
+                  <img src={photoDataUrl} alt="带时间水印现场照片" />
                 </figure>
                 <figure>
                   <figcaption>差异热区 · {compare.score}%</figcaption>
@@ -330,16 +453,23 @@ export function MobileApp({
                 </figure>
               </div>
 
+              {watermarkTime && (
+                <div className="watermark-confirm-pill">
+                  <Clock size={12} className="ico-brand" />
+                  <span>已打时间水印：{watermarkTime} · {activeSite.id}</span>
+                </div>
+              )}
+
               <div className={`result-strip ${compare.status === 'mismatch' ? 'mismatch' : missingNow.length ? 'missing' : 'done'}`}>
                 {compare.status === 'mismatch' ? (
                   <>
                     <TriangleAlert size={14} />
-                    <b>与效果图明显不符（匹配 {compare.score}%）</b>
+                    <b>与效果图明显不符（匹配 {compare.score}% · 提交后自动派发整改通知）</b>
                   </>
                 ) : missingNow.length > 0 ? (
                   <>
                     <TriangleAlert size={14} />
-                    <b>缺项（{missingNow.join('、')}）</b>
+                    <b>缺项（{missingNow.join('、')} · 提交后自动派发补齐通知）</b>
                   </>
                 ) : (
                   <>
@@ -350,7 +480,7 @@ export function MobileApp({
               </div>
 
               <div className="checklist-box">
-                <span className="checklist-title">勾选已到位物料</span>
+                <span className="checklist-title">核对到位物料</span>
                 <div className="checklist-grid">
                   {activeSite.checks.map((item) => {
                     const ok = checkedItems.includes(item)
@@ -400,13 +530,14 @@ export function MobileApp({
           {step === 'done' && activeSite && (
             <div className="mob-done-card">
               <CircleCheck size={32} className="ico-ok" />
-              <b>{activeSite.id} 打卡已同步后台</b>
+              <b>{activeSite.id} 打卡已同步验收台账</b>
+              {autoRectifiedMsg && <div className="rectify-auto-banner">{autoRectifiedMsg}</div>}
               <div className="mob-done-actions">
                 <button type="button" className="stamp full" onClick={() => setStep('list')}>
-                  继续下一个点位
+                  继续下一个工序
                 </button>
                 <button type="button" className="ghost-btn full" onClick={onOpenAdmin}>
-                  去看板看进度
+                  去看板查看台账与通知
                 </button>
               </div>
             </div>

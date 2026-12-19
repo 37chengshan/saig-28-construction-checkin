@@ -10,7 +10,8 @@
     "build": "tsc --noEmit && vite build",
     "start": "node service/server.mjs",
     "test": "node --test test/*.test.mjs",
-    "check": "npm test && npm run build"
+    "check": "npm test && npm run build",
+    "lint": "eslint ."
   },
   "dependencies": {
     "kubai-icons-react": "^0.23.1",
@@ -22,7 +23,9 @@
     "@types/node": "^22.15.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
+    "@typescript-eslint/parser": "8.53.1",
     "@vitejs/plugin-react": "^4.4.1",
+    "eslint": "9.39.2",
     "typescript": "^5.8.2",
     "vite": "^6.3.2"
   }

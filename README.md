@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/icon.svg" width="64" alt=""></p>
 <h1 align="center">蜂鸟现场 · 施工进度和现场验收打卡</h1>
 
-[在线体验](https://checkin.citygenius.top/) · [数命平台总站](https://hub.citygenius.top/) · [一页说明](docs/一页说明.md)
+[在线体验](https://checkin.citygenius.top/) · [数命平台总站](https://hub.citygenius.top/) · [演示视频](https://c.wss.ink/f/z41znck0b1p) · [架构图](docs/architecture.png) · [一页说明](docs/一页说明.md)
 
 师傅按点位交照片，负责人在同一张进度表里查看已完成、缺项和需要返工的位置。
 
@@ -12,6 +12,10 @@
 2. 对照效果图。按清单标出缺项，用像素差异和亮度分布标出明显不符的区域。负责人可以并排查看效果图、现场图和差异图。
 
 3. 进度交接。每个点位按最新一次打卡统计，导出进度表和验收台账供负责人使用。真实照片仅供项目内部查看，服务应部署在限制成员访问的网络内。
+
+## 多人同时访问
+
+多人可以一起查看同一份项目看板，点位、照片和整改记录对所有访问者可见。同时上传可能覆盖先前的更新，请错开提交，刷新确认后再继续。
 
 ## 交付内容
 
